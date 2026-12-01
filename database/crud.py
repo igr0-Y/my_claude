@@ -1,0 +1,62 @@
+from database.models import User, Chat, Message
+
+
+def get_user_by_id(db, user_id):
+    return db.query(User).filter(User.id == user_id).first()
+
+def get_user_by_username(db, username):
+    return db.query(User).filter(User.username == username).first()
+
+def create_user(db, username, hashed_password, system_prompt=None):
+    user = User(username=username,hashed_password=hashed_password, system_prompt=system_prompt)
+
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    return user
+
+
+def create_chat(db, user_id, title="Новый чат", model_type="chat"):
+    chat = Chat(user_id=user_id, title=title, model_type=model_type)
+
+    db.add(chat)
+    db.commit()
+    db.refresh(chat)
+
+    return chat
+
+def get_user_chats(db, user_id):
+    return db.query(Chat).filter(Chat.user_id == user_id).order_by(Chat.created_at.desc()).all()
+
+def get_chat_by_id(db, chat_id, user_id):
+    return db.query(Chat).filter(Chat.id == chat_id, Chat.user_id == user_id).first()
+
+def save_message(db, chat_id, role, content):
+    message = Message(chat_id=chat_id, role=role, content=content)
+
+    db.add(message)
+    db.commit()
+    db.refresh(message)
+
+    return message
+
+def get_chat_messages(db, chat_id):
+    return db.query(Message).filter(Message.chat_id == chat_id).order_by(Message.created_at).all()
+
+def get_history_for_claude(db, chat_id, system_prompt=None, limit=20):
+
+    history = (db.query(Message).filter(Message.chat_id == chat_id)
+               .order_by(Message.created_at.desc(Message.content)).limit(limit).all())
+
+    history.reverse()
+
+    messages = []
+
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+
+    for msg in history:
+        messages.append({"role": msg.role, "content": msg.content})
+
+    return messages
