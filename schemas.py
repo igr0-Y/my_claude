@@ -1,10 +1,11 @@
 from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, ConfigDict
+from settings import DEFAULT_MODEL
 
 class ChatCreate(BaseModel):
     title: str = "Новый чат"
-    model_type: Literal["chat", "code"] = "chat"
+    model: str = DEFAULT_MODEL
 
 class ChatOut(BaseModel):
     id: int
@@ -15,7 +16,7 @@ class ChatOut(BaseModel):
 
 class MessageCreate(BaseModel):
     content: str
-    model_type: Literal["chat", "code"] | None = None
+    model: str = DEFAULT_MODEL
 
 class MessageOut(BaseModel):
     id: int
@@ -23,3 +24,11 @@ class MessageOut(BaseModel):
     content: str
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"

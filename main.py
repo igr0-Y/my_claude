@@ -1,16 +1,75 @@
-# This is a sample Python script.
+from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+from database.database import engine, Base, get_db
+from database.models import User, Chat, Message, Memory
+from database.crud import (get_user_by_id, get_user_by_username, create_user, create_chat, get_user_chats,
+                           get_chat_by_id, save_message, get_chat_messages, get_history_for_claude)
+from core.auth import verify_password, create_access_token, get_current_user
+from schemas import ChatCreate, ChatOut, MessageCreate, MessageOut, LoginRequest, TokenOut
+from core.claude_api import send_message_stream
+from settings import AVAILABLE_MODELS
 
-# Press Shift+F10 to execute it or replace it with your code.
-# Press Double Shift to search everywhere for classes, files, tool windows, actions, and settings.
 
+Base.metadata.create_all(bind=engine)
 
-def print_hi(name):
-    # Use a breakpoint in the code line below to debug your script.
-    print(f'Hi, {name}')  # Press Ctrl+F8 to toggle the breakpoint.
+app = FastAPI()
 
+@app.post("/login", response_model=TokenOut, summary="🔑 Вход")
+def login(body: LoginRequest, db: Session = Depends(get_db)):
+    user = get_user_by_username(db, body.username)
 
-# Press the green button in the gutter to run the script.
-if __name__ == '__main__':
-    print_hi('PyCharm')
+    if not user or not verify_password(body.password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="Неверный логин или пароль")
 
-# See PyCharm help at https://www.jetbrains.com/help/pycharm/
+    token = create_access_token(user.id)
+
+    return {"access_token": token, "token_type": "bearer"}
+
+@app.post("/create-chat", response_model=ChatOut, summary="➕ Создание нового чата")
+def create_new_chat(body: ChatCreate, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    return create_chat(db, user_id=current_user.id, title=body.title, model_type=body.model)
+
+@app.get("/chats", response_model=list[ChatOut], summary="📚 Все чаты")
+def all_chats(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    return get_user_chats(db, user_id=current_user.id)
+
+@app.get("/chats/{chat_id}/messages", response_model=list[MessageOut], summary="📖 История чата")
+def history_chat(chat_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    chat = get_chat_by_id(db, chat_id=chat_id, user_id=current_user.id)
+
+    if not chat:
+        raise HTTPException(status_code=404, detail="Чат не найден")
+
+    return get_chat_messages(db, chat_id=chat_id)
+
+@app.post("/chats/{chat_id}/messages", summary="📨 Получения сообщений")
+def send_chat_message(chat_id: int,  body: MessageCreate, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+
+    chat = get_chat_by_id(db, chat_id=chat_id, user_id=current_user.id)
+
+    if not chat:
+        raise HTTPException(status_code=404, detail="Чат не найден")
+
+    save_message(db, chat_id=chat_id, role="user", content=body.content)
+
+    chosen_model = body.model or chat.model_type
+    real_model = AVAILABLE_MODELS.get(chosen_model, chosen_model)
+
+    history = get_history_for_claude(db, chat_id=chat_id, system_prompt=current_user.system_prompt)
+
+    def stream_generator():
+        collected_chunks = []
+        for chunk in send_message_stream(real_model, history):
+            collected_chunks.append(chunk)
+            yield chunk
+
+        full_reply = "".join(collected_chunks)
+        save_message(db, chat_id=chat_id, role="assistant", content=full_reply)
+
+    return StreamingResponse(stream_generator(), media_type="text/plain")
+
+@app.get("/")
+def get_index():
+    return FileResponse("index.html")

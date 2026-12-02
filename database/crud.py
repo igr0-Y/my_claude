@@ -1,4 +1,5 @@
 from database.models import User, Chat, Message
+from settings import DEFAULT_MODEL
 
 
 def get_user_by_id(db, user_id):
@@ -17,7 +18,7 @@ def create_user(db, username, hashed_password, system_prompt=None):
     return user
 
 
-def create_chat(db, user_id, title="Новый чат", model_type="chat"):
+def create_chat(db, user_id, title="Новый чат", model_type=DEFAULT_MODEL):
     chat = Chat(user_id=user_id, title=title, model_type=model_type)
 
     db.add(chat)
@@ -47,7 +48,7 @@ def get_chat_messages(db, chat_id):
 def get_history_for_claude(db, chat_id, system_prompt=None, limit=20):
 
     history = (db.query(Message).filter(Message.chat_id == chat_id)
-               .order_by(Message.created_at.desc(Message.content)).limit(limit).all())
+               .order_by(Message.created_at.desc()).limit(limit).all())
 
     history.reverse()
 

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Claude Hub</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    :root {
+      --bg: #1e1e1e;
+      --sidebar: #181818;
+      --card: #252526;
+      --accent: #d97706;
+      --text: #e0e0e0;
+      --text-muted: #888;
+      --user-msg: #2d2d30;
+      --bot-msg: #1f1f23;
+      --border: #333;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; display: flex; overflow: hidden; }
+
+    /* AUTH SCREEN */
+    #auth-screen {
+      position: fixed; inset: 0; background: var(--bg); display: flex;
+      align-items: center; justify-content: center; z-index: 100;
+    }
+    .auth-card {
+      background: var(--card); border: 1px solid var(--border); padding: 32px;
+      border-radius: 12px; width: 340px; display: flex; flex-direction: column; gap: 16px;
+    }
+    .auth-card h2 { text-align: center; font-size: 20px; color: var(--accent); }
+    .input-field {
+      background: var(--sidebar); border: 1px solid var(--border); color: var(--text);
+      padding: 10px 14px; border-radius: 8px; outline: none; font-size: 14px;
+    }
+    .input-field:focus { border-color: var(--accent); }
+    .btn {
+      background: var(--accent); color: white; border: none; padding: 10px;
+      border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px;
+    }
+    .btn:hover { opacity: 0.9; }
+
+    /* APP LAYOUT */
+    #app { display: flex; width: 100%; height: 100%; }
+    .sidebar {
+      width: 260px; background: var(--sidebar); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; padding: 16px; gap: 12px;
+    }
+    .new-chat-btn {
+      background: transparent; border: 1px dashed var(--border); color: var(--text);
+      padding: 10px; border-radius: 8px; cursor: pointer; text-align: left;
+    }
+    .new-chat-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .chat-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+    .chat-item {
+      padding: 10px 12px; border-radius: 8px; cursor: pointer; font-size: 14px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted);
+    }
+    .chat-item:hover, .chat-item.active { background: var(--card); color: var(--text); }
+    .user-footer { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text-muted); padding-top: 8px; border-top: 1px solid var(--border); }
+    .logout-btn { background: none; border: none; color: #ef4444; cursor: pointer; }
+
+    /* CHAT AREA */
+    .chat-container { flex: 1; display: flex; flex-direction: column; height: 100%; }
+    .chat-header {
+      padding: 12px 24px; border-bottom: 1px solid var(--border); display: flex;
+      justify-content: space-between; align-items: center; background: var(--sidebar);
+    }
+    .model-select {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 6px; outline: none; font-size: 13px;
+    }
+    .messages-area {
+      flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 18px;
+    }
+    .msg {
+      max-width: 80%; padding: 14px 18px; border-radius: 12px; line-height: 1.5; font-size: 14.5px;
+    }
+    .msg.user { align-self: flex-end; background: var(--user-msg); border-bottom-right-radius: 2px; }
+    .msg.assistant { align-self: flex-start; background: var(--bot-msg); border: 1px solid var(--border); border-bottom-left-radius: 2px; }
+    .msg pre { background: #111; padding: 10px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
+    .msg code { font-family: monospace; font-size: 13px; }
+
+    /* INPUT BAR */
+    .input-container { padding: 16px 24px; background: var(--sidebar); border-top: 1px solid var(--border); display: flex; gap: 12px; }
+    .chat-input {
+      flex: 1; background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 12px 16px; border-radius: 10px; outline: none; font-size: 14px; resize: none; height: 48px;
+    }
+    .chat-input:focus { border-color: var(--accent); }
+    .send-btn { width: 48px; height: 48px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN MODAL -->
+  <div id="auth-screen">
+    <form class="auth-card" id="login-form">
+      <h2>Claude Hub</h2>
+      <input type="text" id="username" class="input-field" placeholder="Логин" required>
+      <input type="password" id="password" class="input-field" placeholder="Пароль" required>
+      <button type="submit" class="btn">Войти</button>
+      <div id="auth-error" style="color: #ef4444; font-size: 13px; text-align: center;"></div>
+    </form>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="app" class="hidden">
+    <div class="sidebar">
+      <button class="new-chat-btn" onclick="createNewChat()">+ Новый чат</button>
+      <div class="chat-list" id="chat-list"></div>
+      <div class="user-footer">
+        <span id="current-user-name"></span>
+        <button class="logout-btn" onclick="logout()">Выйти</button>
+      </div>
+    </div>
+
+    <div class="chat-container">
+      <div class="chat-header">
+        <h3 id="chat-title" style="font-size: 15px;">Выберите чат</h3>
+        <select id="model-selector" class="model-select">
+          <option value="haiku">Claude Haiku 5.5</option>
+          <option value="sonnet">Claude Sonnet 5.5</option>
+        </select>
+      </div>
+
+      <div class="messages-area" id="messages"></div>
+
+      <div class="input-container">
+        <textarea id="prompt-input" class="chat-input" placeholder="Спроси что-нибудь у Клода (Enter для отправки)..." onkeydown="handleEnter(event)"></textarea>
+        <button class="btn send-btn" onclick="sendMessage()">➤</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let token = localStorage.getItem('token');
+    let currentChatId = null;
+
+    if (token) showApp();
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const u = document.getElementById('username').value.trim();
+      const p = document.getElementById('password').value;
+      const err = document.getElementById('auth-error');
+      err.innerText = '';
+
+      try {
+        const res = await fetch('/login', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ username: u, password: p })
+        });
+        if (!res.ok) throw new Error('Неверный логин или пароль');
+        const data = await res.json();
+        token = data.access_token;
+        localStorage.setItem('token', token);
+        localStorage.setItem('username', u);
+        showApp();
+      } catch (e) { err.innerText = e.message; }
+    });
+
+    function logout() {
+      localStorage.clear();
+      location.reload();
+    }
+
+    async function showApp() {
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('app').classList.remove('hidden');
+      document.getElementById('current-user-name').innerText = localStorage.getItem('username') || 'Пользователь';
+      await loadChats();
+    }
+
+    async function loadChats() {
+      const res = await fetch('/chats', { headers: { 'Authorization': `Bearer ${token}` } });
+      if (res.status === 401) return logout();
+      const chats = await res.json();
+      const list = document.getElementById('chat-list');
+      list.innerHTML = '';
+      chats.forEach(c => {
+        const d = document.createElement('div');
+        d.className = `chat-item ${c.id === currentChatId ? 'active' : ''}`;
+        d.innerText = c.title;
+        d.onclick = () => selectChat(c.id, c.title);
+        list.appendChild(d);
+      });
+      if (chats.length && !currentChatId) selectChat(chats[0].id, chats[0].title);
+    }
+
+    async function createNewChat() {
+      const title = prompt('Название нового чата:', 'Новый диалог');
+      if (!title) return;
+      const model = document.getElementById('model-selector').value;
+      const res = await fetch('/create-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ title, model })
+      });
+      const chat = await res.json();
+      await loadChats();
+      selectChat(chat.id, chat.title);
+    }
+
+    async function selectChat(id, title) {
+      currentChatId = id;
+      document.getElementById('chat-title').innerText = title;
+      document.querySelectorAll('.chat-item').forEach(el => el.classList.toggle('active', el.innerText === title));
+      const res = await fetch(`/chats/${id}/messages`, { headers: { 'Authorization': `Bearer ${token}` } });
+      const msgs = await res.json();
+      const box = document.getElementById('messages');
+      box.innerHTML = '';
+      msgs.forEach(m => renderMessage(m.role, m.content));
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderMessage(role, content) {
+      const box = document.getElementById('messages');
+      const d = document.createElement('div');
+      d.className = `msg ${role}`;
+      d.innerHTML = marked.parse(content || '');
+      box.appendChild(d);
+      box.scrollTop = box.scrollHeight;
+      return d;
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById('prompt-input');
+      const text = input.value.trim();
+      if (!text || !currentChatId) return;
+      input.value = '';
+
+      renderMessage('user', text);
+      const botMsgDiv = renderMessage('assistant', '...');
+      const model = document.getElementById('model-selector').value;
+
+      try {
+        const res = await fetch(`/chats/${currentChatId}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+          body: JSON.stringify({ content: text, model })
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let fullText = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          fullText += decoder.decode(value, { stream: true });
+          botMsgDiv.innerHTML = marked.parse(fullText);
+          document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight;
+        }
+      } catch (e) {
+        botMsgDiv.innerText = 'Ошибка при ответе: ' + e.message;
+      }
+    }
+
+    function handleEnter(e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    }
+  </script>
+</body>
+</html>

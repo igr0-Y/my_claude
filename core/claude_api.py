@@ -6,10 +6,14 @@ client = OpenAI(
     base_url=BASE_URL
 )
 
-def send_message(model, message):
+def send_message_stream(model, messages):
     response = client.chat.completions.create(
         model=model,
-        messages=message
+        messages=messages,
+        stream=True
     )
 
-    return response.choices[0].message.content
+    for chunk in response:
+        content = chunk.choices[0].delta.content
+        if content:
+            yield content
