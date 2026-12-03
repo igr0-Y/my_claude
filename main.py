@@ -61,7 +61,7 @@ def send_chat_message(
 
     files_blocks = []
     allowed_exts = ('.py', '.txt', '.md', '.json', '.html', '.css', '.js', '.sql', '.yaml', '.yml', '.toml')
-    skip_dirs = {'.git', '.venv', 'venv', '__pycache__', 'node_modules', '.idea', '.vscode'}
+    skip_dirs = {'.git', '.venv', 'venv', '__pycache__', 'node_modules', '.idea', '.vscode', '__MACOSX'}
 
     files_blocks = []
     for f in files:
@@ -72,7 +72,7 @@ def send_chat_message(
                 with zipfile.ZipFile(io.BytesIO(f.file.read())) as zf:
                     for name in zf.namelist():
                         parts = name.replace('\\', '/').split('/')
-                        if name.endswith('/') or any(p in skip_dirs for p in parts):
+                        if name.endswith('/') or parts[-1].startswith('._') or any(p in skip_dirs for p in parts):
                             continue
                         if name.lower().endswith(allowed_exts):
                             text = zf.read(name).decode('utf-8', errors='ignore')
@@ -81,7 +81,7 @@ def send_chat_message(
             except zipfile.BadZipFile:
                 raise HTTPException(status_code=400, detail=f"Битый архив: {f.filename}")
         else:
-            text = f.file.read().decode("utf-8", errors="ignore")
+            text = f.file.read().decode("utf-8", errors="ignore").replace("\x00", "")
             ext = f.filename.rsplit(".", 1)[-1] if "." in f.filename else ""
             files_blocks.append(f"**📎 Файл: `{f.filename}`**\n```{ext}\n{text}\n```")
 
@@ -92,6 +92,7 @@ def send_chat_message(
     if not content:
         raise HTTPException(status_code=400, detail="Пустое сообщение")
 
+    content = content.replace("\x00", "")
     save_message(db, chat_id=chat_id, role="user", content=content)
 
     chosen_model = model or chat.model_type
