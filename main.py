@@ -102,12 +102,14 @@ def send_chat_message(
 
     def stream_generator():
         collected_chunks = []
-        for chunk in send_message_stream(real_model, history):
+        stats = {}
+        for chunk in send_message_stream(real_model, history, stats):
             collected_chunks.append(chunk)
             yield chunk
 
         full_reply = "".join(collected_chunks)
-        save_message(db, chat_id=chat_id, role="assistant", content=full_reply)
+        save_message(db, chat_id=chat_id, role="assistant", content=full_reply,
+                     tokens_in=stats.get("prompt_tokens", 0), tokens_out=stats.get("completion_tokens", 0), cost_rub=stats.get("cost_rub", 0.0))
 
     return StreamingResponse(stream_generator(), media_type="text/plain")
 

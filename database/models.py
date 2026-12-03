@@ -1,5 +1,5 @@
 from database.database import Base
-from sqlalchemy import Column, Integer, String, ForeignKey, Text, DateTime, func, UniqueConstraint
+from sqlalchemy import Column, Integer, String, ForeignKey, Text, DateTime, func, UniqueConstraint, Float
 
 class User(Base):
     __tablename__ = "users"
@@ -24,6 +24,9 @@ class Message(Base):
     role = Column(String)
     content = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    tokens_in = Column(Integer, default=0)
+    tokens_out = Column(Integer, default=0)
+    cost_rub = Column(Float, default=0.0)
 
 class Memory(Base):
     __tablename__ = "memories"

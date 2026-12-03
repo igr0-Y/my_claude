@@ -33,8 +33,8 @@ def get_user_chats(db, user_id):
 def get_chat_by_id(db, chat_id, user_id):
     return db.query(Chat).filter(Chat.id == chat_id, Chat.user_id == user_id).first()
 
-def save_message(db, chat_id, role, content):
-    message = Message(chat_id=chat_id, role=role, content=content)
+def save_message(db, chat_id, role, content, tokens_in=0, tokens_out=0, cost_rub=0.0):
+    message = Message(chat_id=chat_id, role=role, content=content, tokens_in=tokens_in, tokens_out=tokens_out, cost_rub=cost_rub)
 
     db.add(message)
     db.commit()
@@ -43,12 +43,12 @@ def save_message(db, chat_id, role, content):
     return message
 
 def get_chat_messages(db, chat_id):
-    return db.query(Message).filter(Message.chat_id == chat_id).order_by(Message.created_at).all()
+    return db.query(Message).filter(Message.chat_id == chat_id).order_by(Message.id).all()
 
 def get_history_for_claude(db, chat_id, system_prompt=None, limit=20):
 
     history = (db.query(Message).filter(Message.chat_id == chat_id)
-               .order_by(Message.created_at.desc()).limit(limit).all())
+               .order_by(Message.id.desc()).limit(limit).all())
 
     history.reverse()
 
