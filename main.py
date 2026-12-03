@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status, File, UploadFile, Form
 from fastapi.responses import StreamingResponse
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -10,6 +10,8 @@ from core.auth import verify_password, create_access_token, get_current_user
 from schemas import ChatCreate, ChatOut, MessageCreate, MessageOut, LoginRequest, TokenOut
 from core.claude_api import send_message_stream
 from settings import AVAILABLE_MODELS
+import io
+import zipfile
 
 
 Base.metadata.create_all(bind=engine)
@@ -44,17 +46,55 @@ def history_chat(chat_id: int, db: Session = Depends(get_db), current_user = Dep
 
     return get_chat_messages(db, chat_id=chat_id)
 
-@app.post("/chats/{chat_id}/messages", summary="📨 Получения сообщений")
-def send_chat_message(chat_id: int,  body: MessageCreate, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
-
+@app.post("/chats/{chat_id}/messages", summary="📨 Отправка сообщений и файлов")
+def send_chat_message(
+    chat_id: int,
+    content: str = Form(""),
+    model: str | None = Form(None),
+    files: list[UploadFile] = File(default=[]),
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user),
+):
     chat = get_chat_by_id(db, chat_id=chat_id, user_id=current_user.id)
-
     if not chat:
         raise HTTPException(status_code=404, detail="Чат не найден")
 
-    save_message(db, chat_id=chat_id, role="user", content=body.content)
+    files_blocks = []
+    allowed_exts = ('.py', '.txt', '.md', '.json', '.html', '.css', '.js', '.sql', '.yaml', '.yml', '.toml')
+    skip_dirs = {'.git', '.venv', 'venv', '__pycache__', 'node_modules', '.idea', '.vscode'}
 
-    chosen_model = body.model or chat.model_type
+    files_blocks = []
+    for f in files:
+        if not f.filename:
+            continue
+        if f.filename.lower().endswith('.zip'):
+            try:
+                with zipfile.ZipFile(io.BytesIO(f.file.read())) as zf:
+                    for name in zf.namelist():
+                        parts = name.replace('\\', '/').split('/')
+                        if name.endswith('/') or any(p in skip_dirs for p in parts):
+                            continue
+                        if name.lower().endswith(allowed_exts):
+                            text = zf.read(name).decode('utf-8', errors='ignore')
+                            ext = name.rsplit('.', 1)[-1]
+                            files_blocks.append(f"**📦 `{name}`**\n```{ext}\n{text}\n```")
+            except zipfile.BadZipFile:
+                raise HTTPException(status_code=400, detail=f"Битый архив: {f.filename}")
+        else:
+            text = f.file.read().decode("utf-8", errors="ignore")
+            ext = f.filename.rsplit(".", 1)[-1] if "." in f.filename else ""
+            files_blocks.append(f"**📎 Файл: `{f.filename}`**\n```{ext}\n{text}\n```")
+
+    if files_blocks:
+        files_part = "\n\n".join(files_blocks)
+        content = f"{files_part}\n\n{content}".strip()
+
+    if not content:
+        raise HTTPException(status_code=400, detail="Пустое сообщение")
+
+    save_message(db, chat_id=chat_id, role="user", content=content)
+
+    chosen_model = model or chat.model_type
     real_model = AVAILABLE_MODELS.get(chosen_model, chosen_model)
 
     history = get_history_for_claude(db, chat_id=chat_id, system_prompt=current_user.system_prompt)
