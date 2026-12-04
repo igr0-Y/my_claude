@@ -3,9 +3,9 @@ from fastapi.responses import StreamingResponse
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from database.database import engine, Base, get_db
-from database.models import User, Chat, Message, Memory
-from database.crud import (get_user_by_id, get_user_by_username, create_user, create_chat, get_user_chats,
-                           get_chat_by_id, save_message, get_chat_messages, get_history_for_claude)
+from database.models import User, Chat, Message, Memory, Attachment
+from database.crud import (get_user_by_id, get_user_by_username, create_user, create_chat, get_user_chats, get_chat_by_id,
+                           save_message, get_chat_messages, get_history_for_claude, create_attachment)
 from core.auth import verify_password, create_access_token, get_current_user
 from schemas import ChatCreate, ChatOut, MessageCreate, MessageOut, LoginRequest, TokenOut
 from core.claude_api import send_message_stream
@@ -59,41 +59,47 @@ def send_chat_message(
     if not chat:
         raise HTTPException(status_code=404, detail="Чат не найден")
 
-    files_blocks = []
+    parsed_files = []
+    markers = []
     allowed_exts = ('.py', '.txt', '.md', '.json', '.html', '.css', '.js', '.sql', '.yaml', '.yml', '.toml')
     skip_dirs = {'.git', '.venv', 'venv', '__pycache__', 'node_modules', '.idea', '.vscode', '__MACOSX'}
 
-    files_blocks = []
     for f in files:
         if not f.filename:
             continue
         if f.filename.lower().endswith('.zip'):
             try:
                 with zipfile.ZipFile(io.BytesIO(f.file.read())) as zf:
+                    zip_names = []
                     for name in zf.namelist():
                         parts = name.replace('\\', '/').split('/')
                         if name.endswith('/') or parts[-1].startswith('._') or any(p in skip_dirs for p in parts):
                             continue
                         if name.lower().endswith(allowed_exts):
-                            text = zf.read(name).decode('utf-8', errors='ignore')
-                            ext = name.rsplit('.', 1)[-1]
-                            files_blocks.append(f"**📦 `{name}`**\n```{ext}\n{text}\n```")
+                            text = zf.read(name).decode('utf-8', errors='ignore').replace('\x00', '')
+                            parsed_files.append({"filename": name, "kind": "zip", "text": text})
+                            zip_names.append(name)
+                    if zip_names:
+                        markers.append(f"📦 Архив {f.filename} ({len(zip_names)} файлов: {', '.join(zip_names)})")
             except zipfile.BadZipFile:
                 raise HTTPException(status_code=400, detail=f"Битый архив: {f.filename}")
         else:
             text = f.file.read().decode("utf-8", errors="ignore").replace("\x00", "")
-            ext = f.filename.rsplit(".", 1)[-1] if "." in f.filename else ""
-            files_blocks.append(f"**📎 Файл: `{f.filename}`**\n```{ext}\n{text}\n```")
+            parsed_files.append({"filename": f.filename, "kind": "file", "text": text})
+            markers.append(f"📎 {f.filename}")
 
-    if files_blocks:
-        files_part = "\n\n".join(files_blocks)
-        content = f"{files_part}\n\n{content}".strip()
+    if markers:
+        markers_text = "\n".join(markers)
+        content = f"{markers_text }\n\n{content}".strip()
 
     if not content:
         raise HTTPException(status_code=400, detail="Пустое сообщение")
 
-    content = content.replace("\x00", "")
-    save_message(db, chat_id=chat_id, role="user", content=content)
+    user_msg = save_message(db, chat_id=chat_id, role="user", content=content)
+
+    for item in parsed_files:
+        create_attachment(db, chat_id=chat_id, message_id=user_msg.id, filename=item["filename"], kind=item["kind"],
+                          extracted_text=item["text"])
 
     chosen_model = model or chat.model_type
     real_model = AVAILABLE_MODELS.get(chosen_model, chosen_model)
@@ -108,8 +114,8 @@ def send_chat_message(
             yield chunk
 
         full_reply = "".join(collected_chunks)
-        save_message(db, chat_id=chat_id, role="assistant", content=full_reply,
-                     tokens_in=stats.get("prompt_tokens", 0), tokens_out=stats.get("completion_tokens", 0), cost_rub=stats.get("cost_rub", 0.0))
+        save_message(db, chat_id=chat_id, role="assistant", content=full_reply, tokens_in=stats.get("prompt_tokens", 0),
+                     tokens_out=stats.get("completion_tokens", 0), cost_rub=stats.get("cost_rub", 0.0))
 
     return StreamingResponse(stream_generator(), media_type="text/plain")
 

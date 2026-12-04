@@ -28,6 +28,17 @@ class Message(Base):
     tokens_out = Column(Integer, default=0)
     cost_rub = Column(Float, default=0.0)
 
+class Attachment(Base):
+    __tablename__ = "attachments"
+    id = Column(Integer, primary_key=True)
+    chat_id = Column(Integer, ForeignKey("chats.id", ondelete="CASCADE"))
+    message_id = Column(Integer, ForeignKey("messages.id", ondelete="CASCADE"))
+    filename = Column(String)
+    kind = Column(String)
+    extracted_text = Column(Text)
+    char_count = Column(Integer)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
 class Memory(Base):
     __tablename__ = "memories"
     id = Column(Integer, primary_key=True)

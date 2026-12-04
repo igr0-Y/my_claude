@@ -1,4 +1,4 @@
-from database.models import User, Chat, Message
+from database.models import User, Chat, Message, Attachment
 from settings import DEFAULT_MODEL
 
 
@@ -45,6 +45,19 @@ def save_message(db, chat_id, role, content, tokens_in=0, tokens_out=0, cost_rub
 def get_chat_messages(db, chat_id):
     return db.query(Message).filter(Message.chat_id == chat_id).order_by(Message.id).all()
 
+def create_attachment(db, chat_id, message_id, filename, kind, extracted_text):
+    attachment = Attachment(chat_id=chat_id, message_id=message_id, filename=filename, kind=kind,
+                             extracted_text=extracted_text, char_count=len(extracted_text))
+
+    db.add(attachment)
+    db.commit()
+    db.refresh(attachment)
+
+    return attachment
+
+def get_chat_attachments(db, chat_id):
+    return db.query(Attachment).filter(Attachment.chat_id == chat_id).order_by(Attachment.id).all()
+
 def get_history_for_claude(db, chat_id, system_prompt=None, limit=20):
 
     history = (db.query(Message).filter(Message.chat_id == chat_id)
@@ -59,5 +72,24 @@ def get_history_for_claude(db, chat_id, system_prompt=None, limit=20):
 
     for msg in history:
         messages.append({"role": msg.role, "content": msg.content})
+
+    if not history:
+        return messages
+
+    last_msg = history[-1]
+    last_attachments = get_chat_attachments(db, chat_id)
+
+    selected = {}
+
+    for att in last_attachments:
+        short_name = att.filename.replace("\\", "/").split("/")[-1].lower()
+        if att.message_id == last_msg.id or short_name in last_msg.content.lower():
+            selected[att.filename] = att
+
+    if selected:
+        extra_blocks = []
+        for att in selected.values():
+            extra_blocks.append(f"--- Файл: {att.filename} ---\n{att.extracted_text}")
+        messages[-1]["content"] += "\n\n" + "\n\n".join(extra_blocks)
 
     return messages
