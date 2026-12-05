@@ -81,9 +81,15 @@ def get_history_for_claude(db, chat_id, system_prompt=None, limit=20):
 
     selected = {}
 
+    question = last_msg.content.lower()
     for att in last_attachments:
         short_name = att.filename.replace("\\", "/").split("/")[-1].lower()
-        if att.message_id == last_msg.id or short_name in last_msg.content.lower():
+        if "." in short_name:
+            stem = short_name.rsplit(".", 1)[0]
+        else:
+            stem = short_name
+
+        if att.message_id == last_msg.id or short_name in question or (len(stem) >= 3 and stem in question):
             selected[att.filename] = att
 
     if selected:
@@ -93,3 +99,5 @@ def get_history_for_claude(db, chat_id, system_prompt=None, limit=20):
         messages[-1]["content"] += "\n\n" + "\n\n".join(extra_blocks)
 
     return messages
+
+

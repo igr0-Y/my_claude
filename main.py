@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends, HTTPException, status, File, UploadFile, F
 from fastapi.responses import StreamingResponse
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from database.database import engine, Base, get_db
+from database.database import engine, Base, get_db, SessionLocal
 from database.models import User, Chat, Message, Memory, Attachment
 from database.crud import (get_user_by_id, get_user_by_username, create_user, create_chat, get_user_chats, get_chat_by_id,
                            save_message, get_chat_messages, get_history_for_claude, create_attachment)
@@ -67,9 +67,12 @@ def send_chat_message(
     for f in files:
         if not f.filename:
             continue
+        raw_bytes = f.file.read()
+        if len(raw_bytes) > 20 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail=f"Файл {f.filename} больше 20 МБ")
         if f.filename.lower().endswith('.zip'):
             try:
-                with zipfile.ZipFile(io.BytesIO(f.file.read())) as zf:
+                with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
                     zip_names = []
                     for name in zf.namelist():
                         parts = name.replace('\\', '/').split('/')
@@ -81,10 +84,13 @@ def send_chat_message(
                             zip_names.append(name)
                     if zip_names:
                         markers.append(f"📦 Архив {f.filename} ({len(zip_names)} файлов: {', '.join(zip_names)})")
+                    else:
+                        if zip_names is None:
+                            raise HTTPException(status_code=400, detail=f"В архиве {f.filename} нет поддерживаемых файлов")
             except zipfile.BadZipFile:
                 raise HTTPException(status_code=400, detail=f"Битый архив: {f.filename}")
         else:
-            text = f.file.read().decode("utf-8", errors="ignore").replace("\x00", "")
+            text = raw_bytes.decode("utf-8", errors="ignore").replace("\x00", "")
             parsed_files.append({"filename": f.filename, "kind": "file", "text": text})
             markers.append(f"📎 {f.filename}")
 
@@ -113,9 +119,10 @@ def send_chat_message(
             collected_chunks.append(chunk)
             yield chunk
 
-        full_reply = "".join(collected_chunks)
-        save_message(db, chat_id=chat_id, role="assistant", content=full_reply, tokens_in=stats.get("prompt_tokens", 0),
-                     tokens_out=stats.get("completion_tokens", 0), cost_rub=stats.get("cost_rub", 0.0))
+        with SessionLocal() as stream_db:
+            full_reply = "".join(collected_chunks)
+            save_message(stream_db, chat_id=chat_id, role="assistant", content=full_reply, tokens_in=stats.get("prompt_tokens", 0),
+                         tokens_out=stats.get("completion_tokens", 0), cost_rub=stats.get("cost_rub", 0.0))
 
     return StreamingResponse(stream_generator(), media_type="text/plain")
 
