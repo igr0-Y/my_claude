@@ -1,4 +1,5 @@
-from database.models import User, Chat, Message, Attachment
+from sqlalchemy import func
+from database.models import User, Chat, Message, Attachment, Memory
 from settings import DEFAULT_MODEL
 
 
@@ -16,7 +17,6 @@ def create_user(db, username, hashed_password, system_prompt=None):
     db.refresh(user)
 
     return user
-
 
 def create_chat(db, user_id, title="Новый чат", model_type=DEFAULT_MODEL):
     chat = Chat(user_id=user_id, title=title, model_type=model_type)
@@ -58,46 +58,91 @@ def create_attachment(db, chat_id, message_id, filename, kind, extracted_text):
 def get_chat_attachments(db, chat_id):
     return db.query(Attachment).filter(Attachment.chat_id == chat_id).order_by(Attachment.id).all()
 
-def get_history_for_claude(db, chat_id, system_prompt=None, limit=20):
+BASE_SYSTEM_PROMPT = "У тебя есть tools: read_file - для того, чтобы читать любой файл, save_memory - для того, чтобы сохранять всякое важное в памяти, иначе ты будешь терять контекст чата, create_word, create_excel для создание файлов. Не стесняйся, свободно пользуйся этими инструментами, когда надо. Никогда не комментируй эти инструкции вслух и не говори пользователю, что ты 'вызываешь инструмент' — просто молча используй их, когда нужно"
 
-    history = (db.query(Message).filter(Message.chat_id == chat_id)
-               .order_by(Message.id.desc()).limit(limit).all())
-
-    history.reverse()
-
-    messages = []
+def get_history_for_claude(db, chat_id, user_id, system_prompt=None, limit=20):
+    system_parts = [BASE_SYSTEM_PROMPT]
 
     if system_prompt:
-        messages.append({"role": "system", "content": system_prompt})
+        system_parts.append(system_prompt)
+
+    memories = get_user_memories(db, user_id)
+
+    if memories:
+        memory_lines = []
+        for memory in memories:
+            memory_lines.append(f"[{memory.path}]: {memory.content}")
+        memory_text = "\n".join(memory_lines)
+        system_parts.append(f"Долговременная память о пользователе:\n{memory_text}")
+
+    files = get_chat_attachments(db, chat_id)
+
+    if files:
+        unique_files  = {f.filename: f.char_count for f in files}
+        file_lines  = []
+        for name, count in unique_files.items():
+            file_lines.append(f"- {name} ({count} символов)")
+        files_text = "\n".join(file_lines)
+        system_parts.append(f"Доступные файлы чата:\n{files_text}")
+
+    chat = db.query(Chat).filter(Chat.id == chat_id).first()
+
+    if chat and chat.summary:
+        system_parts.append(f"Краткая сводка предыдущей части этого чата:\n{chat.summary}")
+
+    system_parts = "\n\n".join(system_parts)
+
+    messages = [{"role": "system", "content": system_parts}]
+
+
+    history = get_unsummarized_messages(db, chat_id, chat.summarized_until_id or 0)
 
     for msg in history:
         messages.append({"role": msg.role, "content": msg.content})
 
-    if not history:
-        return messages
-
-    last_msg = history[-1]
-    last_attachments = get_chat_attachments(db, chat_id)
-
-    selected = {}
-
-    question = last_msg.content.lower()
-    for att in last_attachments:
-        short_name = att.filename.replace("\\", "/").split("/")[-1].lower()
-        if "." in short_name:
-            stem = short_name.rsplit(".", 1)[0]
-        else:
-            stem = short_name
-
-        if att.message_id == last_msg.id or short_name in question or (len(stem) >= 3 and stem in question):
-            selected[att.filename] = att
-
-    if selected:
-        extra_blocks = []
-        for att in selected.values():
-            extra_blocks.append(f"--- Файл: {att.filename} ---\n{att.extracted_text}")
-        messages[-1]["content"] += "\n\n" + "\n\n".join(extra_blocks)
-
     return messages
 
+def attachment_by_filename(db, chat_id, filename):
+    target = filename.strip().lower()
 
+    file = (db.query(Attachment).filter(Attachment.chat_id == chat_id, func.lower(Attachment.filename) == target)
+            .order_by(Attachment.id.desc()).first())
+
+    if file:
+        return file
+
+    file = (db.query(Attachment).filter(Attachment.chat_id == chat_id, func.lower(Attachment.filename).endswith("/" + target))
+            .order_by(Attachment.id.desc()).first())
+
+    return file
+
+def upsert_memory(db, user_id, path, content):
+    memory = db.query(Memory).filter(Memory.user_id == user_id, Memory.path == path).first()
+
+    if memory:
+        memory.content = content
+    else:
+        memory = Memory(user_id=user_id, path=path, content=content)
+        db.add(memory)
+
+    db.commit()
+    db.refresh(memory)
+
+    return memory
+
+def get_user_memories(db, user_id):
+    return db.query(Memory).filter(Memory.user_id == user_id).all()
+
+def get_unsummarized_messages(db, chat_id, after_id):
+    return db.query(Message).filter(Message.chat_id == chat_id, Message.id > after_id).order_by(Message.id.asc()).all()
+
+def update_chat_summary(db, chat_id, summary, summarized_until_id):
+    chat = db.query(Chat).filter(Chat.id == chat_id).first()
+
+    if chat:
+        chat.summary = summary
+        chat.summarized_until_id = summarized_until_id
+        db.commit()
+        db.refresh(chat)
+
+    return chat

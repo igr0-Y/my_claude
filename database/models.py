@@ -16,6 +16,8 @@ class Chat(Base):
     title = Column(String, default="Новый чат")
     model_type = Column(String)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    summary = Column(Text, nullable=True)
+    summarized_until_id = Column(Integer, default=0)
 
 class Message(Base):
     __tablename__ = "messages"

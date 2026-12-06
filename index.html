@@ -185,7 +185,7 @@
       <div class="input-container">
         <div class="files-preview" id="files-preview"></div>
         <div class="input-box">
-          <input type="file" id="file-input" class="hidden" multiple accept=".py,.txt,.md,.json,.html,.css,.js,.sql,.yaml,.yml,.zip">
+          <input type="file" id="file-input" class="hidden" multiple accept=".py,.txt,.md,.json,.html,.css,.js,.sql,.yaml,.yml,.toml,.zip,.png,.jpg,.jpeg,.webp,.pptx,.docx,.pdf">
           <button type="button" class="attach-btn" title="Прикрепить файлы" onclick="document.getElementById('file-input').click()">📎</button>
           <textarea id="prompt-input" class="chat-input" rows="1" placeholder="Спроси что-нибудь или перетащи .py файлы..." oninput="autoResize(this)" onkeydown="handleEnter(event)"></textarea>
           <button class="send-btn" id="send-button" onclick="sendMessage()">➤</button>
@@ -213,6 +213,17 @@
     document.getElementById('file-input').addEventListener('change', (e) => {
       addFiles(e.target.files);
       e.target.value = '';
+    });
+
+    document.getElementById('prompt-input').addEventListener('paste', (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) addFiles([file]);
+        }
+      }
     });
 
     const dropZone = document.getElementById('drop-zone');
