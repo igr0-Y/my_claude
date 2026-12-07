@@ -18,6 +18,7 @@ def send_message_stream(model, messages, stats_out, tools, tool_executor=None):
             "messages": current_messages,
             "stream": True,
             "stream_options": {"include_usage": True},
+            "max_tokens": 16384
         }
         if tools:
             kwargs["tools"] = tools

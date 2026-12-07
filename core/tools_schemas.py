@@ -48,32 +48,73 @@ TOOLS = [
         "function": {
             "name": "create_word",
             "description": (
-                "Создаёт настоящий Word-документ (.docx) на сервере и возвращает ссылку для скачивания. "
-                "Вызывай, когда пользователь просит сделать документ, отчёт, конспект или файл в Word."
+                "Создаёт Word-документ (.docx) строго по ГОСТ 2.105-95 (Times New Roman 14pt, 1.5 интервал, "
+                "абзац 1.25см, поля 30/10/20/20мм, автосодержание, нумерация с 3 стр., таблицы 12pt без жирного, приложения без нумерации)."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "filename": {"type": "string", "description": "Имя файла на латинице, например report.docx"},
-                    "title": {"type": "string", "description": "Главный заголовок документа"},
-                    "sections": {
+                    "filename": {"type": "string", "description": "Имя файла на латинице, например otchet.docx"},
+                    "include_toc": {"type": "boolean", "description": "Вставить ли лист СОДЕРЖАНИЕ (по умолчанию true)"},
+                    "start_page": {"type": "integer", "description": "С какой страницы начинать нумерацию после содержания (по умолчанию 3 для отчётов после титульника и задания)"},
+                    "chapters": {
                         "type": "array",
-                        "description": "Список разделов документа",
+                        "description": "Крупные структурные части (ВВЕДЕНИЕ, ГЛАВА 1, ГЛАВА 2, ЗАКЛЮЧЕНИЕ, СПИСОК ИСТОЧНИКОВ). Каждая начинается с новой страницы.",
                         "items": {
                             "type": "object",
                             "properties": {
-                                "heading": {"type": "string", "description": "Подзаголовок раздела (необязательно)"},
-                                "text": {"type": "string", "description": "Текст раздела (необязательно)"},
+                                "heading": {"type": "string", "description": "Название части/главы БЕЗ точки в конце"},
+                                "text": {"type": "string", "description": "Текст части"},
                                 "table": {
+                                    "type": "object",
+                                    "properties": {
+                                        "title": {"type": "string", "description": "Название таблицы"},
+                                        "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}
+                                    }
+                                },
+                                "subsections": {
                                     "type": "array",
-                                    "description": "Таблица: список строк, первая строка — заголовки столбцов (необязательно)",
-                                    "items": {"type": "array", "items": {"type": "string"}}
+                                    "description": "Параграфы внутри главы (идут друг за другом без разрыва страницы)",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "heading": {"type": "string", "description": "Название параграфа (например '1.1 Общие сведения')"},
+                                            "text": {"type": "string", "description": "Текст параграфа"},
+                                            "table": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "title": {"type": "string"},
+                                                    "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                            }
+                            },
+                            "required": ["heading"]
+                        }
+                    },
+                    "appendices": {
+                        "type": "array",
+                        "description": "Приложения (минимум 3 для отчёта). Выводятся в конце без нумерации страниц.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string", "description": "Название приложения"},
+                                "text": {"type": "string", "description": "Текст или листинг кода приложения"},
+                                "table": {
+                                    "type": "object",
+                                    "properties": {
+                                        "title": {"type": "string"},
+                                        "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}
+                                    }
+                                }
+                            },
+                            "required": ["title"]
                         }
                     }
                 },
-                "required": ["filename", "title", "sections"]
+                "required": ["filename", "chapters"]
             }
         }
     },

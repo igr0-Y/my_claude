@@ -23,11 +23,13 @@ def execute_tool(tool_name, args, db, chat_id, user_id):
         return f"Память сохранена в {path}"
 
     elif tool_name == "create_word":
-        filename = args.get("filename")
-        title = args.get("title")
-        sections = args.get("sections")
-
-        saved_name = create_word_doc(filename, title, sections)
+        saved_name = create_word_doc(
+            filename=args.get("filename", "report.docx"),
+            chapters=args.get("chapters"),
+            appendices=args.get("appendices"),
+            include_toc=args.get("include_toc", True),
+            start_page=args.get("start_page", 3),
+        )
 
         return f"Файл создан! Обязательно вставь эту ссылку в свой ответ пользователю: [📥 Скачать {saved_name}](/files/{saved_name})"
 
