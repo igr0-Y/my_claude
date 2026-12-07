@@ -1,3 +1,4 @@
+import re
 import os
 import uuid
 import openpyxl
@@ -10,15 +11,41 @@ from docx.enum.section import WD_SECTION
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
+
 GENERATED_DIR = "generated_files"
 os.makedirs(GENERATED_DIR, exist_ok=True)
 
 
-def _make_safe_path(filename: str, ext: str) -> tuple[str, str]:
-    clean_name = os.path.basename(filename).strip() or f"document{ext}"
-    if not clean_name.lower().endswith(ext):
-        clean_name += ext
-    final_name = f"{uuid.uuid4().hex[:8]}_{clean_name}"
+
+TRANSLIT_DICT = {
+    'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'yo',
+    'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm',
+    'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u',
+    'ф': 'f', 'х': 'kh', 'ц': 'ts', 'ч': 'ch', 'ш': 'sh', 'щ': 'shch',
+    'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya'
+}
+
+
+def transliterate(text: str) -> str:
+    res = []
+    for ch in text.lower():
+        res.append(TRANSLIT_DICT.get(ch, ch))
+    slug = "".join(res)
+    slug = re.sub(r'[^a-z0-9_.-]+', '_', slug)
+    return slug.strip('_')
+
+
+def _make_safe_path(filename: str, ext: str, fallback_title: str = "") -> tuple[str, str]:
+    raw = filename.strip() if filename else ""
+    if not raw or raw.lower() in ("document", "report", "file", "document.docx", "file.docx"):
+        raw = fallback_title or "report"
+
+    clean = transliterate(os.path.basename(raw))
+    if not clean.endswith(ext):
+        clean += ext
+
+    # Делаем читаемое имя: short_id + нормальное имя темы
+    final_name = f"{uuid.uuid4().hex[:4]}_{clean}"
     return final_name, os.path.join(GENERATED_DIR, final_name)
 
 

@@ -54,7 +54,10 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "filename": {"type": "string", "description": "Имя файла на латинице, например otchet.docx"},
+                    "filename": {
+                        "type": "string",
+                        "description": "Осмысленное, понятное имя файла латиницей по теме документа. Например: otchet_pm02_exchange_teams.docx, dnevnik_uchebnoy_praktiki.docx"
+                    },
                     "include_toc": {"type": "boolean", "description": "Вставить ли лист СОДЕРЖАНИЕ (по умолчанию true)"},
                     "start_page": {"type": "integer", "description": "С какой страницы начинать нумерацию после содержания (по умолчанию 3 для отчётов после титульника и задания)"},
                     "chapters": {
@@ -129,7 +132,10 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "filename": {"type": "string", "description": "Имя файла на латинице, например table.xlsx"},
+                    "filename": {
+                        "type": "string",
+                        "description": "Осмысленное, понятное имя файла латиницей по теме документа. Например: otchet_pm02_exchange_teams.docx, dnevnik_uchebnoy_praktiki.docx"
+                    },
                     "sheets": {
                         "type": "array",
                         "description": "Список листов Excel",
